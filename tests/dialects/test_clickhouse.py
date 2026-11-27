@@ -2212,6 +2212,19 @@ LIFETIME(MIN 0 MAX 0)""",
             "SELECT * FROM arrays_test ARRAY JOIN [1, 2, 3] AS arr_external1, ['a', 'b', 'c'] AS arr_external2, splitByString(',', 'asd,qwerty,zxc') AS arr_external3"
         )
 
+        # The operand is an expression, not a table: tuple element access, subscripts on a
+        # parenthesised call, and attribute access on a function call all have to round-trip
+        # with their alias (https://github.com/tobymao/sqlglot/issues/9387).
+        self.validate_identity("SELECT x FROM t ARRAY JOIN tup.2 AS x")
+        self.validate_identity("SELECT x FROM t ARRAY JOIN arr[1] AS x")
+        self.validate_identity("SELECT x FROM t ARRAY JOIN f(s).a AS x")
+        self.validate_identity("SELECT x FROM t ARRAY JOIN (f(s))[1] AS x")
+        self.validate_identity("SELECT x FROM t ARRAY JOIN (JSONExtractKeysAndValuesRaw(s)).2 AS x")
+        self.validate_identity("SELECT x FROM t ARRAY JOIN JSONExtractKeysAndValuesRaw(s).2 AS x")
+        self.validate_identity(
+            "SELECT x FROM t ARRAY JOIN tup.2 AS x, (f(s))[1] AS y, f(s).a AS z"
+        )
+
     def test_traverse_scope(self):
         sql = "SELECT * FROM t FINAL"
         scopes = traverse_scope(parse_one(sql, dialect=self.dialect))

@@ -4926,13 +4926,25 @@ class Parser:
         if not skip_join_token and not join and not outer_apply and not cross_apply:
             return None
 
-        kwargs: dict[str, t.Any] = {
-            "this": self._parse_table(parse_bracket=parse_bracket, alias_tokens=alias_tokens)
-        }
-        if kind and kind.token_type == TokenType.ARRAY and self._match(TokenType.COMMA):
-            kwargs["expressions"] = self._parse_csv(
-                lambda: self._parse_table(parse_bracket=parse_bracket, alias_tokens=alias_tokens)
-            )
+        is_array_join = kind is not None and kind.token_type == TokenType.ARRAY
+
+        if is_array_join:
+            # `ARRAY JOIN arr AS a, arr2 AS b` takes expressions, not tables: ClickHouse allows
+            # function calls, tuple element access (`tup.2`) and subscripts on a parenthesised
+            # call (`(f(s))[1]`), none of which the table parser accepts. Parse them as
+            # expressions with their alias so the alias survives the ARRAY-kind conversion below.
+            def _parse_array_join_operand() -> exp.Expr | None:
+                return self._parse_alias(self._parse_expression())
+
+            kwargs = {"this": _parse_array_join_operand()}
+            if self._match(TokenType.COMMA):
+                kwargs["expressions"] = self._parse_csv(_parse_array_join_operand)
+        else:
+
+            def _parse_join_table() -> exp.Expr | None:
+                return self._parse_table(parse_bracket=parse_bracket, alias_tokens=alias_tokens)
+
+            kwargs = {"this": _parse_join_table()}
 
         if method:
             kwargs["method"] = method.text.upper()
